@@ -79,14 +79,15 @@
     pointer-events:none !important;
   }
 
-  /* an invisible sheet on top of each frame: it takes the click for us */
-  .cell{position:relative}
+  /* the picture sits in its own box, so the click sheet can simply fill it */
+  .frame{
+    position:relative;
+    display:block;
+    line-height:0;
+  }
   .tap{
     position:absolute;
-    left:8px;
-    right:8px;
-    top:28px;
-    height:calc(100% - 40px);
+    inset:0;
     cursor:pointer;
     z-index:2;
   }
@@ -270,13 +271,18 @@
         var fill = document.createElement("i");
         bar.appendChild(fill);
 
-        // invisible sheet over the picture, so the click is always ours
+        // the picture in a box, with an invisible sheet covering it exactly
+        var frame = document.createElement("div");
+        frame.className = "frame";
+
         var tap = document.createElement("div");
         tap.className = "tap";
 
+        frame.appendChild(v);
+        frame.appendChild(tap);
+
         cell.appendChild(row);
-        cell.appendChild(v);
-        cell.appendChild(tap);
+        cell.appendChild(frame);
         cell.appendChild(bar);
 
         var entry = {
@@ -289,9 +295,12 @@
         };
         boxes.push(entry);
 
-        tap.addEventListener("click", function () {
+        function onTap(e) {
+          if (e) { e.preventDefault(); e.stopPropagation(); }
           reshuffle(entry);
-        });
+        }
+
+        tap.addEventListener("click", onTap);
 
         grid.appendChild(cell);
       })(i);
