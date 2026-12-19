@@ -312,11 +312,11 @@
    * ---------------------------------------------------------------- */
   function cutFor(entry, index) {
     var last = Math.max(0, total - SLICE);
-    var band = last * 0.08;
-    var centre = BOXES <= 1 ? last / 2 : (last / (BOXES - 1)) * index;
-    var lo = Math.max(0, centre - band);
-    var hi = Math.min(last, centre + band);
-    var s = lo + Math.random() * (hi - lo);
+    // each box gets its own quarter of the timeline and may land anywhere in it
+    var slot = last / BOXES;
+    var lo = slot * index;
+    var hi = Math.min(last, slot * (index + 1));
+    var s = lo + Math.random() * Math.max(0, hi - lo);
 
     entry.start = s;
     entry.end = Math.min(total, s + SLICE);
