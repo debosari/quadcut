@@ -311,12 +311,9 @@
    *  Cut points: four 5-second slices spread over the file
    * ---------------------------------------------------------------- */
   function cutFor(entry, index) {
+    // anywhere in the whole file, start to last possible 5s window
     var last = Math.max(0, total - SLICE);
-    // each box gets its own quarter of the timeline and may land anywhere in it
-    var slot = last / BOXES;
-    var lo = slot * index;
-    var hi = Math.min(last, slot * (index + 1));
-    var s = lo + Math.random() * Math.max(0, hi - lo);
+    var s = Math.random() * last;
 
     entry.start = s;
     entry.end = Math.min(total, s + SLICE);
