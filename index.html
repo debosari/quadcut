@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deborah spy cam live</title>
+<style>
+  :root{
+    --ink:#111;
+    --line:#e2e2e2;
+    --muted:#8a8a8a;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:#fff;
+    color:var(--ink);
+    font:11px/1.4 "Courier New",Courier,ui-monospace,monospace;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{
+    max-width:760px;
+    margin:0 auto;
+    padding:22px 18px 40px;
+  }
+  h1{
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    margin:0 0 18px;
+  }
+
+  #grid{
+    display:none;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+  }
+  #grid.on{display:grid}
+
+  .cell{
+    border:1px solid var(--line);
+    background:#fff;
+    padding:7px 8px 8px;
+    cursor:pointer;
+    transition:border-color .12s ease;
+  }
+  .cell:hover{border-color:#111}
+  .cell:hover .idx{text-decoration:underline}
+  .cell.busy{border-color:#111}
+  .cell video{
+    display:block;
+    width:100%;
+    aspect-ratio:16/9;
+    background:#f4f4f4;
+    object-fit:contain;
+  }
+
+  .row{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    gap:8px;
+    padding-bottom:5px;
+  }
+  .idx{font-weight:600;letter-spacing:.08em}
+  .tc{color:var(--muted)}
+  .bar{
+    height:2px;
+    background:var(--line);
+    margin-top:6px;
+    position:relative;
+    overflow:hidden;
+  }
+  .bar i{
+    position:absolute;
+    inset:0 auto 0 0;
+    width:0%;
+    background:#111;
+    display:block;
+  }
+
+  #controls{
+    display:none;
+    gap:6px;
+    flex-wrap:wrap;
+    align-items:center;
+    margin:10px 0 0;
+  }
+  #controls.on{display:flex}
+  button{
+    font:inherit;
+    font-size:10px;
+    color:var(--ink);
+    background:#fff;
+    border:1px solid var(--line);
+    padding:4px 9px;
+    cursor:pointer;
+  }
+  button:hover{border-color:#bbb}
+  button:active{background:#f6f6f6}
+  button:disabled{color:#c4c4c4;cursor:default}
+
+
+  #meta{
+    display:none;
+    justify-content:space-between;
+    gap:10px;
+    border:1px solid var(--line);
+    border-bottom:0;
+    padding:7px 9px;
+    font-size:10px;
+    color:var(--muted);
+    margin-top:16px;
+  }
+  #meta.on{display:flex}
+  #meta b{color:var(--ink);font-weight:600}
+
+  #err{color:#b00;font-size:10px;margin-top:10px;display:none}
+  #err.on{display:block}
+
+  #drop{
+    border:1px dashed var(--line);
+    padding:26px 16px;
+    text-align:center;
+    cursor:pointer;
+    margin-top:16px;
+    transition:border-color .12s ease, background .12s ease;
+  }
+  #drop:hover{border-color:#bbb}
+  #drop.over{border-color:#111;background:#fafafa}
+  #drop b{font-weight:600}
+  #drop span{color:var(--muted)}
+  #file{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Deborah spy cam live</h1>
+
+  <div id="grid"></div>
+
+  <div id="controls">
+    <button id="btnPlay">play all</button>
+    <button id="btnPause">pause</button>
+    <button id="btnRestart">shuffle</button>
+    <label style="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted)">
+      <input type="checkbox" id="chkLoop" checked> loop
+    </label>
+      <b id="recTime">0:00</b>
+    </span>
+  </div>
+
+
+  <div id="meta">
+    <span><b id="mName">&mdash;</b></span>
+    <span>length <b id="mLen">&mdash;</b> &middot; segment <b id="mSeg">&mdash;</b></span>
+  </div>
+
+  <div id="err"></div>
+
+  <div id="drop">
+    <b>drop a video here</b> <span>or click to choose</span>
+    <input id="file" type="file" accept="video/*">
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SEGMENTS = 4;
+  var LOOP_SECONDS = 5;
+
+  var drop    = document.getElementById("drop");
+  var fileIn  = document.getElementById("file");
+  var grid    = document.getElementById("grid");
+  var meta    = document.getElementById("meta");
+  var mName   = document.getElementById("mName");
+  var mLen    = document.getElementById("mLen");
+  var mSeg    = document.getElementById("mSeg");
+  var errBox  = document.getElementById("err");
+  var ctrls   = document.getElementById("controls");
+  var chkLoop = document.getElementById("chkLoop");
+
+  var cells = [];        // { video, bar, tc, start, end, free, done }
+  var objectUrl = null;
+  var duration = 0;
+  var rafId = null;
+  var started = false;   // true once playback has begun for this cycle
+
+  function fail(msg) { errBox.textContent = msg; errBox.classList.add("on"); }
+  function clearFail() { errBox.classList.remove("on"); errBox.textContent = ""; }
+
+  function fmt(t) {
+    if (!isFinite(t) || t < 0) t = 0;
+    var m = Math.floor(t / 60);
+    var s = t - m * 60;
+    return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Build the four boxes
+   * ------------------------------------------------------------------ */
+  function buildGrid() {
+    grid.innerHTML = "";
+    cells = [];
+
+    for (var i = 0; i < SEGMENTS; i++) {
+      var cell = document.createElement("div");
+      cell.className = "cell";
+
+      var row = document.createElement("div");
+      row.className = "row";
+
+      var idx = document.createElement("span");
+      idx.className = "idx";
+      idx.textContent = "0" + (i + 1);
+
+      var tc = document.createElement("span");
+      tc.className = "tc";
+      tc.textContent = "\u2014";
+
+      row.appendChild(idx);
+      row.appendChild(tc);
+
+      var v = document.createElement("video");
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = "auto";
+
+      var bar = document.createElement("div");
+      bar.className = "bar";
+      var fill = document.createElement("i");
+      bar.appendChild(fill);
+
+      cell.appendChild(row);
+      cell.appendChild(v);
+      cell.appendChild(bar);
+
+      // click a box to give it a different 5 seconds
+      cell.addEventListener("click", function () {
+        if (cell.dataset.busy) return;
+        cell.dataset.busy = "1";
+        cell.classList.add("busy");
+        shuffleOne(cells[i]);
+        setTimeout(function () {
+          delete cell.dataset.busy;
+          cell.classList.remove("busy");
+        }, 900);
+      });
+
+      grid.appendChild(cell);
+
+      cells.push({
+        video: v,
+        bar: fill,
+        tc: tc,
+        start: 0,
+        end: 0,
+        free: true
+      });
+    }
+  }
+
+
+  /* ------------------------------------------------------------------ *
+   *  Choose where each 5-second slice starts
+   * ------------------------------------------------------------------ */
+  // assign one box a new 5s slice inside its own slot of the timeline
+  function cutFor(c, index, total) {
+    var maxStart = Math.max(0, duration - LOOP_SECONDS);
+    var band = maxStart * 0.08;
+
+    var centre = total <= 1 ? maxStart / 2 : (maxStart / (total - 1)) * index;
+    var lo = Math.max(0, centre - band);
+    var hi = Math.min(maxStart, centre + band);
+    var s = lo + Math.random() * (hi - lo);
+
+    c.start = s;
+    c.end = Math.min(duration, s + LOOP_SECONDS);
+    c.tc.textContent = fmt(c.start) + " \u2013 " + fmt(c.end);
+  }
+
+  // all four at load
+  function pickAllCuts() {
+    if (!duration) return;
+    cells.forEach(function (c, i) { cutFor(c, i, SEGMENTS); });
+  }
+
+  // one box only, on click
+  function shuffleOne(c) {
+    if (!duration || c === undefined) return;
+
+    pauseAll();
+    started = false;
+
+    cutFor(c, cells.indexOf(c), SEGMENTS);
+    c.bar.style.width = "0%";
+
+    primeAndPlay();
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Playback — deliberately simple.
+   *
+   *  No clock, no drift correction, nothing touching currentTime while
+   *  the videos are running. Each box seeks to its start once, plays,
+   *  and when all four have reached their end they all restart.
+   * ------------------------------------------------------------------ */
+  function primeAndPlay() {
+    var pending = cells.length;
+    var released = false;
+
+    function oneReady() {
+      pending--;
+      if (pending > 0 || released) return;
+      released = true;
+      release();
+    }
+
+    cells.forEach(function (c) {
+      c.video.pause();
+
+      var settled = false;
+      function done() {
+        if (settled) return;
+        settled = true;
+        c.video.removeEventListener("seeked", done);
+        clearTimeout(guard);
+        oneReady();
+      }
+
+      var guard = setTimeout(done, 700);
+      c.video.addEventListener("seeked", done, { once: true });
+      c.video.currentTime = c.start;
+    });
+  }
+
+  function release() {
+    cells.forEach(function (c) {
+      c.video.playbackRate = 1;
+      var p = c.video.play();
+      if (p && p.catch) p.catch(function () {});
+    });
+    started = true;
+    if (!rafId) tick();
+  }
+
+  function tick() {
+    rafId = requestAnimationFrame(tick);
+
+    var allDone = true;
+
+    cells.forEach(function (c) {
+      var t = c.video.currentTime;
+      var span = c.end - c.start;
+
+      if (span > 0 && t >= c.end) {
+        c.bar.style.width = "100%";
+        if (!c.video.paused) c.video.pause();
+        return;
+      }
+
+      allDone = false;
+      if (span > 0 && t > c.start) {
+        var p = (t - c.start) / span;
+        c.bar.style.width = (Math.min(1, p) * 100) + "%";
+      } else {
+        c.bar.style.width = "0%";
+      }
+    });
+
+    if (allDone) cycleEnd();
+  }
+
+  // every box finished: loop the same cuts, or stop
+  function cycleEnd() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+
+    if (!chkLoop.checked) { started = false; return; }
+
+    primeAndPlay();
+  }
+
+  function playAll() {
+    if (started) {
+      cells.forEach(function (c) {
+        // only restart a box that is not already running
+        if (c.video.paused) {
+          var p = c.video.play();
+          if (p && p.catch) p.catch(function () {});
+        }
+      });
+      if (!rafId) tick();
+      return;
+    }
+    primeAndPlay();
+  }
+
+  function pauseAll() {
+    cells.forEach(function (c) { c.video.pause(); });
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  }
+
+  function shuffleAll() {
+    pauseAll();
+    started = false;
+    pickAllCuts();
+
+    cells.forEach(function (c) { c.bar.style.width = "0%"; });
+    primeAndPlay();
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Load a file
+   * ------------------------------------------------------------------ */
+  function load(file) {
+    clearFail();
+
+    if (!file) return;
+    if (!/^video\//.test(file.type) && !/\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(file.name)) {
+      fail("that file doesn't look like a video \u2014 try mp4, webm or mov.");
+      return;
+    }
+
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+
+    pauseAll();
+    started = false;
+    buildGrid();
+    mName.textContent = file.name;
+
+    var ready = 0;
+    var finishedSetup = false;
+
+    function onReady() {
+      ready++;
+      if (finishedSetup || ready < SEGMENTS) return;
+      finishedSetup = true;
+
+      var total = cells[0].video.duration;
+      if (!isFinite(total) || total <= 0) {
+        fail("couldn't read this video's duration \u2014 the browser may not support this format.");
+        return;
+      }
+
+      duration = total;
+      mLen.textContent = fmt(total);
+      mSeg.textContent = fmt(LOOP_SECONDS);
+
+      pickAllCuts();
+
+      meta.classList.add("on");
+      grid.classList.add("on");
+      ctrls.classList.add("on");
+
+      primeAndPlay();
+    }
+
+    cells.forEach(function (c) {
+      c.video.src = objectUrl;
+      c.video.addEventListener("loadeddata", onReady, { once: true });
+      c.video.addEventListener("error", function () {
+        if (!finishedSetup) fail("this browser can't play that video format. try mp4 (h.264) or webm.");
+      });
+    });
+  }
+
+
+  /* ------------------------------------------------------------------ *
+   *  Wiring
+   * ------------------------------------------------------------------ */
+  drop.addEventListener("click", function () { fileIn.click(); });
+  fileIn.addEventListener("change", function (e) { load(e.target.files[0]); });
+
+  ["dragenter", "dragover"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) load(f);
+  });
+
+  document.getElementById("btnPlay").addEventListener("click", playAll);
+  document.getElementById("btnPause").addEventListener("click", pauseAll);
+  document.getElementById("btnRestart").addEventListener("click", shuffleAll);
+})();
+</script>
+</body>
+</html>
