@@ -56,6 +56,20 @@
     background:#f4f4f4;
     object-fit:contain;
   }
+  /* keep the browser's floating playback bar out of the picture */
+  .cell video::-webkit-media-controls,
+  .cell video::-webkit-media-controls-enclosure,
+  .cell video::-webkit-media-controls-panel,
+  .cell video::-webkit-media-controls-overlay-play-button,
+  .cell video::-webkit-media-controls-start-playback-button,
+  .cell video::-webkit-media-controls-play-button,
+  .cell video::-internal-media-controls-overlay-cast-button{
+    display:none !important;
+    -webkit-appearance:none !important;
+    opacity:0 !important;
+    pointer-events:none !important;
+  }
+  .cell video{pointer-events:none}
 
   .row{
     display:flex;
@@ -240,11 +254,12 @@
       cell.appendChild(bar);
 
       // click a box to give it a different 5 seconds
+      var thisCell = cells[i];       // captured now, before the loop moves on
       cell.addEventListener("click", function () {
         if (cell.dataset.busy) return;
         cell.dataset.busy = "1";
         cell.classList.add("busy");
-        shuffleOne(cells[i]);
+        shuffleOne(thisCell);
         setTimeout(function () {
           delete cell.dataset.busy;
           cell.classList.remove("busy");
@@ -291,12 +306,15 @@
 
   // one box only, on click
   function shuffleOne(c) {
-    if (!duration || c === undefined) return;
+    if (!duration || !c) return;
+
+    var index = cells.indexOf(c);
+    if (index < 0) return;
 
     pauseAll();
     started = false;
 
-    cutFor(c, cells.indexOf(c), SEGMENTS);
+    cutFor(c, index, SEGMENTS);
     c.bar.style.width = "0%";
 
     primeAndPlay();
