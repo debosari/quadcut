@@ -219,7 +219,7 @@
   var boxes = [];         // { video, bar, tc, start, end }
   var url = null;
   var total = 0;
-  var timer = null;
+  var rafId = null;
   var busy = false;       // true while a re-seek is in progress
 
   function fmt(t) {
@@ -362,6 +362,15 @@
       b.video.addEventListener("seeked", ok, { once: true });
       b.video.currentTime = b.start;
     });
+
+    // every box announces its own end, however it arrives there
+    boxes.forEach(function (b) {
+      b.video.ontimeupdate = function () {
+        if (!b.done && b.end > b.start && b.video.currentTime >= b.end) {
+          boxEnded(b);
+        }
+      };
+    });
   }
 
   function run() {
@@ -369,47 +378,44 @@
       var p = b.video.play();
       if (p && p.catch) p.catch(function () {});
     });
-
-    if (timer) clearInterval(timer);
-    timer = setInterval(check, 60);
+    watch();
   }
 
-  function check() {
-    var allDone = true;
+  // frame loop that ONLY moves the progress bars. it never pauses anything.
+  function watch() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(watch);
 
     boxes.forEach(function (b) {
+      if (b.done) return;
       var span = b.end - b.start;
+      if (span <= 0) return;
       var t = b.video.currentTime;
-
-      if (span > 0 && t >= b.end) {
-        b.bar.style.width = "100%";
-        if (!b.done) {
-          b.done = true;
-          b.video.pause();
-          b.video.currentTime = b.end;
-        }
-        return;
-      }
-
-      allDone = false;
-
-      if (span > 0 && t > b.start) {
-        b.bar.style.width = (Math.min(1, (t - b.start) / span) * 100) + "%";
-      }
+      if (t <= b.start) return;
+      b.bar.style.width = (Math.min(1, (t - b.start) / span) * 100) + "%";
     });
-
-    if (allDone) {
-      stopTimer();
-      if (chkLoop.checked) startCycle();
-    }
   }
 
-  function stopTimer() {
-    if (timer) { clearInterval(timer); timer = null; }
+  function stopWatch() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  }
+
+  // a box hit its own end: stop that box, and only then check the whole set
+  function boxEnded(b) {
+    if (b.done) return;
+    b.done = true;
+    b.video.pause();
+    b.bar.style.width = "100%";
+
+    var allDone = boxes.every(function (x) { return x.done; });
+    if (!allDone) return;
+
+    stopWatch();
+    if (chkLoop.checked) startCycle();
   }
 
   function pauseAll() {
-    stopTimer();
+    stopWatch();
     boxes.forEach(function (b) { b.video.pause(); });
   }
 
@@ -514,7 +520,7 @@
           if (p && p.catch) p.catch(function () {});
         }
       });
-      if (!timer) timer = setInterval(check, 60);
+      watch();
     } else {
       startCycle();
     }
