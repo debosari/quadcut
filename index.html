@@ -63,13 +63,22 @@
   .cell video::-webkit-media-controls-overlay-play-button,
   .cell video::-webkit-media-controls-start-playback-button,
   .cell video::-webkit-media-controls-play-button,
-  .cell video::-internal-media-controls-overlay-cast-button{
+  .cell video::-webkit-media-controls-current-time-display,
+  .cell video::-webkit-media-controls-time-remaining-display,
+  .cell video::-webkit-media-controls-timeline,
+  .cell video::-webkit-media-controls-volume-slider,
+  .cell video::-webkit-media-controls-mute-button,
+  .cell video::-webkit-media-controls-fullscreen-button,
+  .cell video::-internal-media-controls-overlay-cast-button,
+  .cell video::-internal-media-controls-download-button{
     display:none !important;
     -webkit-appearance:none !important;
     opacity:0 !important;
+    visibility:hidden !important;
+    width:0 !important;
+    height:0 !important;
     pointer-events:none !important;
   }
-  .cell video{pointer-events:none}
 
   .row{
     display:flex;
@@ -253,9 +262,20 @@
       cell.appendChild(v);
       cell.appendChild(bar);
 
-      // click a box to give it a different 5 seconds
-      var thisCell = cells[i];       // captured now, before the loop moves on
-      cell.addEventListener("click", function () {
+      // build the cell record FIRST, then wire the click to that exact object
+      var thisCell = {
+        video: v,
+        bar: fill,
+        tc: tc,
+        cell: cell,
+        start: 0,
+        end: 0,
+        free: true
+      };
+      cells.push(thisCell);
+
+      function onClick(e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
         if (cell.dataset.busy) return;
         cell.dataset.busy = "1";
         cell.classList.add("busy");
@@ -264,18 +284,14 @@
           delete cell.dataset.busy;
           cell.classList.remove("busy");
         }, 900);
-      });
+      }
+
+      // bind in several places so nothing can swallow the click
+      cell.addEventListener("click", onClick);
+      v.addEventListener("click", onClick);
+      bar.addEventListener("click", onClick);
 
       grid.appendChild(cell);
-
-      cells.push({
-        video: v,
-        bar: fill,
-        tc: tc,
-        start: 0,
-        end: 0,
-        free: true
-      });
     }
   }
 
